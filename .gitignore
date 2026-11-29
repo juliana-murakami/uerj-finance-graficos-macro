@@ -1,0 +1,24 @@
+# Saídas geradas — refeitas a cada execução dos notebooks
+saida/
+
+# Backups das edições de código
+_backups_edicoes/
+_backup_etapa0/
+*.bak
+*.bak_*
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Cache do catálogo de indicadores do NBS
+nbs_arvore_cache.json
+
+# Sistema
+.DS_Store
+
+# Rascunhos da fase inicial (valores transcritos a mao, so para validar o visual)
+_rascunhos/

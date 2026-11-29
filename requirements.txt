@@ -1,0 +1,8 @@
+# Coleta e gráficos — Carta Macro e Boletim Semanal (UERJ Finance / Data Science)
+requests
+pandas
+matplotlib
+openpyxl
+xlrd           # EIA publica o estoque de petróleo em .xls antigo (BL-06)
+pdfplumber     # sumário executivo do Novo CAGED em PDF (BR-04)
+yfinance       # bolsas europeias (EU-03/04/05) — fonte NÃO oficial
