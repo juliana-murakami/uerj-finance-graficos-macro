@@ -57,12 +57,26 @@ def aplicar_tema():
     })
 
 
-def _moldura(fig, ax, titulo, subtitulo, fonte):
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}".replace(".", ",")))
-    ax.set_title(titulo, fontsize=10, fontweight="bold", color=TEXTO, pad=16 if subtitulo else 10)
+def _casas_dos_ticks(ax):
+    """Casas decimais do passo entre ticks: com passo 0,2 o eixo mostra 13,0 e 14,0, não 13 e 14."""
+    ticks = ax.get_yticks()
+    if len(ticks) < 2:
+        return 0
+    passo = abs(ticks[1] - ticks[0])
+    for casas in range(4):
+        if abs(round(passo, casas) - passo) < 1e-9:
+            return casas
+    return 2
+
+
+def _moldura(fig, ax, titulo, subtitulo, fonte, legenda_acima=False):
+    casas = _casas_dos_ticks(ax)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.{casas}f}".replace(".", ",")))
+    alto = 30 if (subtitulo and legenda_acima) else (16 if subtitulo else 10)
+    ax.set_title(titulo, fontsize=10, fontweight="bold", color=TEXTO, pad=alto)
     if subtitulo:
-        ax.text(0.5, 1.03, subtitulo, transform=ax.transAxes, ha="center", va="bottom",
-                fontsize=7, color=SECUNDARIO)
+        ax.text(0.5, 1.15 if legenda_acima else 1.03, subtitulo, transform=ax.transAxes,
+                ha="center", va="bottom", fontsize=7, color=SECUNDARIO)
     if fonte:
         fig.text(0.02, 0.012, f"Fonte: {fonte} | Elaboração Própria", fontsize=6,
                  style="italic", color=SECUNDARIO, ha="left", va="bottom")
@@ -134,26 +148,29 @@ def _passo_bonito(amplitude):
 
 
 def limites_y(valores, fator=2.0):
-    """Limites do eixo Y em múltiplos de um passo redondo, cobrindo cerca de `fator` vezes a
-    amplitude dos dados.
+    """Limites do eixo Y: janela de altura redonda, ancorada num múltiplo do passo de grade.
 
-    O padrão do matplotlib aperta a escala em torno dos dados: num gráfico de Selic que varia de
-    13,50 a 13,75 o eixo vira 13,45-13,80, o que exagera a variação e faz duas séries próximas se
-    encavalarem. Nos gráficos publicados o eixo cobre cerca do dobro da variação (13,0-14,0 nesse
-    mesmo caso), que é o que `fator=2` reproduz.
+    O padrão do matplotlib aperta a escala em torno dos dados — numa Selic que varia de 13,50 a
+    13,75 o eixo vira 13,45-13,80, o que exagera a variação e encavala séries próximas. Os
+    gráficos publicados usam uma janela de cerca do dobro da variação, começando num valor
+    redondo: 13,0-14,0 nesse caso, e 13,0-15,5 no gráfico da Selic meta da carta.
+
+    Arredondar piso e topo separadamente desloca a janela (13,2-14,2 em vez de 13,0-14,0), então
+    só o piso é ancorado; o topo vem da altura.
     """
     vals = [v for s in valores for v in s] if isinstance(valores[0], (list, tuple)) else list(valores)
     vmin, vmax = min(vals), max(vals)
     # piso: série quase plana (duas leituras de Selic iguais) não pode virar um eixo microscópico
     amplitude = max(vmax - vmin, abs((vmin + vmax) / 2) * 0.03, 1e-9)
-    alvo = amplitude * fator
-    passo = _passo_bonito(alvo)
-    centro = (vmin + vmax) / 2
-    baixo = math.floor((centro - alvo / 2) / passo) * passo
-    alto = math.ceil((centro + alvo / 2) / passo) * passo
+    passo = _passo_bonito(amplitude * fator)
+    altura = math.ceil(amplitude * fator / passo) * passo
+
+    baixo = math.floor(((vmin + vmax) / 2 - altura / 2) / passo) * passo
     if vmin >= 0 > baixo:
         baixo = 0.0
-    return round(baixo, 6), round(alto, 6)
+    while baixo + altura < vmax:                 # a janela tem de conter os dados
+        altura += passo
+    return round(baixo, 6), round(baixo + altura, 6)
 
 
 def _precisa_girar(categorias):
@@ -168,7 +185,7 @@ def _precisa_girar(categorias):
 
 def grafico_linha(categorias, series, titulo, fonte, subtitulo=None, casas=2, sufixo="",
                   tamanho=(4.2, 3.0), arquivo=None, rotular_pontas=True, suavizar=False,
-                  cores=None, ylim=None, folga_y=None):
+                  cores=None, ylim=None, folga_y=None, legenda_acima=False):
     """Linhas. series = {"nome": [valores]}. Rotula primeiro e último ponto.
     cores: lista opcional de cores na ordem das séries (default: CICLO)."""
     aplicar_tema()
@@ -199,9 +216,17 @@ def grafico_linha(categorias, series, titulo, fonte, subtitulo=None, casas=2, su
     else:
         ax.set_ylim(*limites_y(list(series.values()), folga_y or 2.0))
     if len(series) > 1:
-        ax.legend(frameon=False, ncol=len(series), loc="upper center", bbox_to_anchor=(0.5, -0.1),
-                  fontsize=7)
-    _moldura(fig, ax, titulo, subtitulo, fonte)
+        if legenda_acima:
+            from matplotlib.lines import Line2D
+            marcas = [Line2D([], [], marker="o", linestyle="none", markersize=5,
+                             color=(cores[i % len(cores)] if cores else CICLO[i % len(CICLO)]))
+                      for i in range(len(series))]
+            ax.legend(marcas, list(series), frameon=False, ncol=len(series), loc="upper center",
+                      bbox_to_anchor=(0.5, 1.12), fontsize=7, handletextpad=0.4, columnspacing=1.6)
+        else:
+            ax.legend(frameon=False, ncol=len(series), loc="upper center",
+                      bbox_to_anchor=(0.5, -0.1), fontsize=7)
+    _moldura(fig, ax, titulo, subtitulo, fonte, legenda_acima)
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     if arquivo:
         fig.savefig(arquivo)
