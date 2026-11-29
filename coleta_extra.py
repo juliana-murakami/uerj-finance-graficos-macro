@@ -46,17 +46,17 @@ def ism_manufatura(ano, mes_ref, n=6):
 # ---------------------------------------------------------------- China: NBS (press releases) ----
 # data.stats.gov.cn devolve 403 para acesso automatizado. Os press releases em inglês do mesmo
 # instituto são HTML comum e trazem o número na frase de abertura. O índice é paginado
-# (index.html, index_2.html, ...) e o título completo do release fica no atributo title= da
+# (index.html, index_1.html, index_2.html, ...) e o título completo do release fica no atributo title= da
 # tag <a> — o texto visível vem truncado.
 
 _NBS_BASE = "https://www.stats.gov.cn/english/PressRelease/"
-_NBS_SOBE = r"increased|rose|grew|went\s+up|climbed|was\s+up|up"
-_NBS_DESCE = r"decreased|fell|declined|dropped|went\s+down|was\s+down|down"
+_NBS_SOBE = r"increased|rose|grew|went\s+up|climbed|was\s+up|an?\s+increase|an?\s+rise|growth|up"
+_NBS_DESCE = r"decreased|fell|declined|dropped|went\s+down|was\s+down|an?\s+decrease|an?\s+decline|an?\s+drop|an?\s+fall|down"
 
 
 def _nbs_lista_releases(pagina):
     """Uma página do índice: [(titulo, url, data_publicacao), ...], mais recentes primeiro."""
-    url = _NBS_BASE if pagina == 1 else f"{_NBS_BASE}index_{pagina}.html"
+    url = _NBS_BASE if pagina == 1 else f"{_NBS_BASE}index_{pagina - 1}.html"  # 2ª página = index_1.html
     html = _get(url).text
     saida = []
     for m in re.finditer(r"<a\s([^>]*?)>(.*?)</a>", html, re.S | re.I):
@@ -132,13 +132,15 @@ def _nbs_variacao(txt, assunto, fecho, contexto):
     meio = r"[^.]{0,200}?"
     if re.search(rf"{assunto}{meio}unchanged{meio}{fecho}", txt, re.I):
         return 0.0
-    m = re.search(rf"{assunto}{meio}({_NBS_SOBE}|{_NBS_DESCE})\s+by\s+(\d+(?:\.\d+)?)\s*(?:%|percent){meio}{fecho}",
+    m = re.search(rf"{assunto}{meio}({_NBS_SOBE}|{_NBS_DESCE})(?:\s+by|\s+of)?\s+(\d+(?:\.\d+)?)\s*(?:%|percent){meio}{fecho}",
                   txt, re.I)
     if not m:
-        m = re.search(rf"{fecho}[,\s]{{0,3}}{meio}({_NBS_SOBE}|{_NBS_DESCE})\s+by\s+(\d+(?:\.\d+)?)\s*(?:%|percent)",
+        m = re.search(rf"{fecho}[,\s]{{0,3}}{meio}({_NBS_SOBE}|{_NBS_DESCE})(?:\s+by|\s+of)?\s+(\d+(?:\.\d+)?)\s*(?:%|percent)",
                       txt, re.I)
     if not m:
-        raise RuntimeError(f"NBS: não achei a variação ({assunto} / {fecho}) em {contexto}")
+        trecho = re.search(rf"{assunto}.{{0,260}}", txt, re.I | re.S)
+        raise RuntimeError(f"NBS: não achei a variação ({assunto} / {fecho}) em {contexto}; "
+                           f"texto: {(trecho.group(0) if trecho else txt[:260])!r}")
     sinal = -1.0 if re.match(_NBS_DESCE, m.group(1), re.I) else 1.0
     return round(sinal * float(m.group(2)), 2)
 
@@ -222,8 +224,14 @@ def china_varejo_oficial(ano, mes_ref, anos=3):
     urls = _nbs_buscar(r"Retail Sales", alvos)
     cats, vals = [], []
     for a, m in alvos:
-        vals.append(_nbs_variacao(_nbs_texto(urls[(a, m)]), r"retail sales", r"year[\s-]on[\s-]year",
-                                  f"varejo {m}/{a}"))
+        txt = _nbs_texto(urls[(a, m)])
+        # o número do mês está na tabela do release (1ª coluna de variação, a do mês; a 2ª é o acumulado)
+        linha = re.search(r"Total retail sales of consumer goods\W+\d[\d,]*\W+(-?\d+(?:\.\d+)?)\W+\d[\d,]*\W+-?\d",
+                          txt, re.I)
+        if linha:
+            vals.append(float(linha.group(1)))
+        else:
+            vals.append(_nbs_variacao(txt, r"retail sales", r"year[\s-]on[\s-]year", f"varejo {m}/{a}"))
         cats.append(str(a))
         _time.sleep(0.6)
     return cats, vals
