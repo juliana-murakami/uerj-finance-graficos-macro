@@ -22,3 +22,6 @@ nbs_arvore_cache.json
 
 # Rascunhos da fase inicial (valores transcritos a mao, so para validar o visual)
 _rascunhos/
+
+# Planejamento da area (vive no Drive, nao no repositorio)
+_planejamento/
